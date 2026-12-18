@@ -1,39 +1,31 @@
 # GenAI Architecture Advisor
 
-A small, contract-driven application for exploring AI architecture choices against explicit requirements, constraints, and reusable architecture pattern cards.
+GenAI Architecture Advisor explores how business requirements and workload behavior drive AI architecture decisions. The goal is to explain which design fits, what it costs, which alternatives to rule out and what evidence would change the recommendation.
 
-## Current scope
+**Status — offline Python prototype.** The code produces deterministic sample reports. The [pattern cards](cards/) document architecture choices for people to review. Live model inference, selective retrieval and tool calls are planned.
 
-The current version is an offline walking skeleton. It:
+## Two kinds of architecture decisions
 
-1. Reads and validates a structured JSON architecture profile.
-2. Loads architecture pattern cards through a `Retriever` interface.
-3. Uses `StuffEverythingRetriever` to place every card into the synthesis context.
-4. Produces a contract-shaped recommendation through a deterministic `FakeSynthesizer`.
-5. Validates the resulting JSON report.
-6. Renders both JSON and Markdown output.
+**How should an application find the information it needs?** The [restaurant chatbot example](profiles/example1.json) calls for multi-document synthesis across 5,000 documents. One Python developer has one week and a $300 monthly operating limit. Those are hard constraints. A three-second response is a negotiable target. The first five cards cover full-context prompting, vector and hybrid retrieval, hierarchical summaries and query decomposition.
 
-The fake synthesizer does not call an LLM and does not make a genuine architecture judgment. It proves that the application wiring, contracts, citations, and report rendering work deterministically.
+**Where should inference state live?** The AI memory wall becomes a design constraint when GPU memory capacity or the time to move data limits useful work. [CARD-006 — Reuse or recompute a prompt prefix?](cards/card-06.md) examines repeated questions about a long technical manual. If the next request lands on another GPU worker, is it worth fetching cached state from shared storage? The case weighs first-token latency and cost per answer against a local cache with recomputation on misses.
 
-## Design decisions
-- The recommendations are limited to the supplied architecture cards.
-- Input and output are protected by JSON Schema contracts.
-- Constraint and card IDs provide evidence traceability.
-- The synthesizer interface is provider-neutral.
-- The retriever interface allows the current whole-context approach to be replaced later without redesigning the pipeline.
-- Cost and quality measurements are reported as unmeasured rather than invented.
+## What runs today
 
-## Scaling boundary
-The current retriever includes every card in the synthesis context. This is intentionally simple and inspectable for a five-card MVP.
+1. Validate a JSON workload profile against the [input schema](schemas/profile.schema.json). Invalid input returns structured feedback before retrieval.
+2. Load every Markdown card in filename order with `StuffEverythingRetriever`. Combine the cards, profile and [synthesis instructions](prompts/synthesis.md).
+3. Use `FakeSynthesizer` to exercise the report format. With constraints present, it cites the first card and first constraint and uses the second card as an alternative. Without constraints, it asks for clarification.
+4. Validate the [report structure](schemas/report.schema.json) and write JSON and Markdown. Card and constraint IDs let readers trace references back to the inputs.
 
-If the card corpus grows by 10×, context size and the model's position-related ability to use every card are likely to degrade first. A live LLM path would also experience increased token usage, latency, and cost. The trigger for replacing `StuffEverythingRetriever` is when the full corpus no longer fits the context budget or fails defined latency, cost, or recommendation-quality targets.
+The sample demonstrates how data flows through the system. It does **not** evaluate which design meets the requirements. The memory-wall case is a worked example in the card. Recommendation quality is unmeasured and the application does not calculate costs.
 
-## Not implemented yet
-- Live LLM integration
-- Embeddings or vector databases
-- Selective retrieval
-- Cost calculation
-- API or user interface
+## Planned extensions
+
+| Extension | What to test |
+| --- | --- |
+| **LLM synthesis** | Add an opt-in language model behind the existing `Synthesizer` interface. Limit recommendations to supplied patterns. Check citations, mandatory constraints, rejected alternatives and how the decision changes when a requirement changes. Keep the offline path for regression tests. |
+| **Retrieval-augmented generation (RAG)** | Start with all cards, then compare a selective `Retriever` using the same model, instructions and cases. Track missed evidence, recommendation quality, latency and cost as the corpus grows. |
+| **Model Context Protocol (MCP)** | Connect a local sizing tool that estimates key-value (KV) cache transfer time from bytes and effective bandwidth. Show inputs, units and calculated results separately from model interpretation and measured latency. |
 
 ## Quick start
 
@@ -45,6 +37,8 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 python test.py profiles/example1.json
 ```
+
+Inspect the input alongside `reports/example1.json` and `reports/example1.md`. No model credentials are required.
 
 ## Verification
 
